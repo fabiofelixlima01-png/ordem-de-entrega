@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gerenciador de Fila QR</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+        #qrcode { margin: 20px 0; }
+        button { padding: 10px 20px; margin: 5px; background: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background: #f2f2f2; }
+        #status { padding: 10px; margin: 10px 0; border-radius: 5px; }
+        .primeiro { background: #d4edda !important; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>Gerenciador de Fila por QR Code</h1>
+    
+    <div id="status">Status: Carregando fila...</div>
+    
+    <div>
+        <h3>QR Code Fixo (Imprima e fixe no local)</h3>
+        <div id="qrcode"></div>
+        <button onclick="imprimirQR()">Imprimir QR Code</button>
+    </div>
+    
+    <div>
+        <h3>Lista da Fila</h3>
+        <table id="filaTable">
+            <thead><tr><th>Posição</th><th>Nome</th><th>Hora de Chegada</th></tr></thead>
+            <tbody></tbody>
+        </table>
+        <button id="proximoBtn" onclick="chamarProximo()" disabled>Chamar Próximo</button>
+    </div>
+
+    <script>
+        let fila = JSON.parse(localStorage.getItem('fila') || '[]');
+        const urlAtual = window.location.href;
+        let permissaoNotificacao = false;
+
+        // Inicializar QR Code fixo apontando para esta página
+        new QRCode(document.getElementById("qrcode"), {
+            text: urlAtual,
+            width: 200,
+            height: 200,
+            colorDark: "#000000",
+            colorLight: "#ffffff",
+            correctLevel: QRCode.CorrectLevel.H
+        });
+
+        // Solicitar permissão para notificações
+        if ("Notification" in window) {
+            Notification.requestPermission().then(status => {
+                permissaoNotificacao = status === 'granted';
+            });
+        }
+
+        // Função para salvar fila
+        function salvarFila() {
+            localStorage.setItem('fila', JSON.stringify(fila));
+        }
+
+        // Renderizar tabela
+        function renderizarFila() {
+            const tbody = document.querySelector('#filaTable tbody');
+            tbody.innerHTML = '';
+            const statusDiv = document.getElementById('status');
+            
+            if (fila.length === 0) {
+                statusDiv.textContent = 'Fila vazia. Escaneie o QR para entrar.';
+                document.getElementById('proximoBtn').disabled = true;
+                return;
+            }
+
+            fila.forEach((pessoa, index) => {
+                const row = tbody.insertRow();
+                row.className = index === 0 ? 'primeiro' : '';
+                row.innerHTML = `
+                    <td>${index + 1}º</td>
+                    <td>${pessoa.nome}</td>
+                    <td>${pessoa.hora}</td>
+                `;
+            });
+
+            statusDiv.textContent = `Primeiro da fila: ${fila[0].nome} (${fila[0].hora})`;
+            document.getElementById('proximoBtn').disabled = false;
+        }
+
+        // Entrar na fila (chamado ao carregar página via QR)
+        function entrarNaFila(nome) {
+            if (!nome || fila.some(p => p.nome === nome)) {
+                alert('Nome inválido ou já na fila!');
+                return;
+            }
+            const agora = new Date().toLocaleString('pt-BR');
+            fila.push({ nome, hora: agora });
+            salvarFila();
+            renderizarFila();
+            alert(`Bem-vindo à fila, ${nome}! Sua posição: ${fila.length}º`);
+        }
+
+        // Chamar próximo
+        function chamarProximo() {
+            if (fila.length === 0) return;
+            
+            const proximo = fila.shift();
+            salvarFila();
+            renderizarFila();
+
+            // Notificar primeiro atual (se houver fila)
+            if (fila.length > 0 && permissaoNotificacao) {
+                const notif = new Notification('Sua vez está chegando!', {
+                    body: `Próximo: ${fila[0].nome}`,
+                    vibrate: [200, 100, 200]  // Vibração se suportado
+                });
+            }
+
+            alert(`Chamando: ${proximo.nome}`);
+        }
+
+        // Imprimir QR
+        function imprimirQR() {
+            window.print();
+        }
+
+        // Inicializar
+        renderizarFila();
+
+        // Auto-entrar na fila se nome fornecido via query param (QR customizável opcional)
+        const urlParams = new URLSearchParams(window.location.search);
+        const nomeParam = urlParams.get('nome');
+        if (nomeParam) {
+            entrarNaFila(nomeParam);
+            // Limpa URL
+            window.history.replaceState({}, document.title, urlAtual);
+        }
+    </script>
+</body>
+</html>
